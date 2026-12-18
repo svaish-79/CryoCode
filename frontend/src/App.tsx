@@ -1,0 +1,518 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Bell, Crosshair, Pause, Play, ShieldAlert, Wind } from "lucide-react";
+import { createWatch, fetchCorridors, fetchRoute, fetchSweep } from "./api";
+import { ElevationProfile } from "./components/ElevationProfile";
+import { LungCard } from "./components/LungCard";
+import { RouteMap } from "./components/RouteMap";
+import { SweepChart } from "./components/SweepChart";
+import type {
+  ActivityMode,
+  CorridorMeta,
+  EndpointRef,
+  RouteId,
+  RouteResponse,
+  SweepResponse,
+} from "./types";
+
+const ACTIVITIES: { id: ActivityMode; label: string }[] = [
+  { id: "stroll", label: "Stroll" },
+  { id: "walk", label: "Walk" },
+  { id: "jog", label: "Jog" },
+  { id: "cycle", label: "Cycle" },
+];
+
+const ROUTE_COLORS: Record<RouteId, string> = {
+  cleanest: "#88C09B",
+  balanced: "#7FA6C4",
+  fastest: "#DFB858",
+};
+
+const ROUTE_LABELS: Record<RouteId, string> = {
+  cleanest: "Cleanest",
+  balanced: "Balanced",
+  fastest: "Fastest",
+};
+
+function endpointLabel(ref: EndpointRef, corridor: CorridorMeta | null): string {
+  if (typeof ref === "string") {
+    return corridor?.landmarks.find((l) => l.id === ref)?.label || ref;
+  }
+  return `${ref.lat.toFixed(4)}, ${ref.lon.toFixed(4)}`;
+}
+
+export default function App() {
+  const [corridor, setCorridor] = useState<CorridorMeta | null>(null);
+  const [origin, setOrigin] = useState<EndpointRef>("brigade_road");
+  const [dest, setDest] = useState<EndpointRef>("indiranagar_metro");
+  const [activity, setActivity] = useState<ActivityMode>("jog");
+  const [maxDetour, setMaxDetour] = useState<number>(6);
+  const [cautiousMode, setCautiousMode] = useState<boolean>(false);
+  const [hourOffset, setHourOffset] = useState<number>(0);
+
+  const [routeData, setRouteData] = useState<RouteResponse | null>(null);
+  const [sweepData, setSweepData] = useState<SweepResponse | null>(null);
+  const [selectedRoute, setSelectedRoute] = useState<RouteId>("cleanest");
+
+  const [loading, setLoading] = useState<boolean>(false);
+  const [error, setError] = useState<string>("");
+
+  const [pickMode, setPickMode] = useState<"origin" | "dest" | null>(null);
+
+  const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [segIdx, setSegIdx] = useState<number | null>(null);
+  const playTimerRef = useRef<number | null>(null);
+
+  const [watchOpen, setWatchOpen] = useState<boolean>(false);
+  const [watchThreshold, setWatchThreshold] = useState<number>(35);
+  const [watchEmail, setWatchEmail] = useState<string>("");
+  const [watchMsg, setWatchMsg] = useState<string>("");
+
+  // Load corridor metadata once on boot
+  useEffect(() => {
+    let alive = true;
+    fetchCorridors()
+      .then((list) => {
+        if (!alive || !list.length) return;
+        setCorridor(list[0]);
+      })
+      .catch((err) => {
+        if (alive) setError(`Could not reach BreatheMap API: ${err.message}`);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // Recompute routes whenever inputs change
+  useEffect(() => {
+    if (!corridor) return;
+    let alive = true;
+    setLoading(true);
+    setError("");
+    setIsPlaying(false);
+    setSegIdx(null);
+
+    fetchRoute({
+      corridor_id: corridor.corridor_id,
+      origin,
+      dest,
+      activity,
+      max_detour_min: maxDetour,
+      cautious_mode: cautiousMode,
+      hour_offset: hourOffset,
+    })
+      .then((res) => {
+        if (alive) setRouteData(res);
+      })
+      .catch((err) => {
+        if (alive) setError(err.message);
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+
+    return () => {
+      alive = false;
+    };
+  }, [corridor, origin, dest, activity, maxDetour, cautiousMode, hourOffset]);
+
+  // Recompute 12-hour departure sweep (independent of hourOffset)
+  useEffect(() => {
+    if (!corridor) return;
+    let alive = true;
+    fetchSweep({
+      corridor_id: corridor.corridor_id,
+      origin,
+      dest,
+      activity,
+      max_detour_min: maxDetour,
+      cautious_mode: cautiousMode,
+    })
+      .then((res) => {
+        if (alive) setSweepData(res);
+      })
+      .catch(() => {
+        // Keep last sweep if transient error
+      });
+    return () => {
+      alive = false;
+    };
+  }, [corridor, origin, dest, activity, maxDetour, cautiousMode]);
+
+  // Animated route replay timer
+  useEffect(() => {
+    if (!isPlaying || !routeData) {
+      if (playTimerRef.current !== null) {
+        window.clearInterval(playTimerRef.current);
+        playTimerRef.current = null;
+      }
+      return;
+    }
+    const segCount = routeData.routes[selectedRoute].segments.length;
+    if (segCount === 0) {
+      setIsPlaying(false);
+      return;
+    }
+    playTimerRef.current = window.setInterval(() => {
+      setSegIdx((prev) => {
+        const next = prev === null ? 0 : prev + 1;
+        if (next >= segCount) {
+          setIsPlaying(false);
+          return segCount - 1;
+        }
+        return next;
+      });
+    }, 320);
+    return () => {
+      if (playTimerRef.current !== null) {
+        window.clearInterval(playTimerRef.current);
+        playTimerRef.current = null;
+      }
+    };
+  }, [isPlaying, routeData, selectedRoute]);
+
+  const handleMapPick = useCallback(
+    (lat: number, lon: number) => {
+      if (pickMode === "origin") setOrigin({ lat, lon });
+      if (pickMode === "dest") setDest({ lat, lon });
+      setPickMode(null);
+    },
+    [pickMode]
+  );
+
+  const handleSaveWatch = async (evt: React.FormEvent) => {
+    evt.preventDefault();
+    if (!corridor) return;
+    setWatchMsg("");
+    try {
+      const res = await createWatch({
+        corridor_id: corridor.corridor_id,
+        origin,
+        dest,
+        activity,
+        cautious_mode: cautiousMode,
+        threshold_ug: watchThreshold,
+        email: watchEmail,
+      });
+      setWatchMsg(`Saved (${res.watch_id}): alerts at >= ${res.threshold_ug} µg.`);
+    } catch (err) {
+      setWatchMsg(err instanceof Error ? err.message : "Failed to save watch.");
+    }
+  };
+
+  const activeRoute = routeData ? routeData.routes[selectedRoute] : null;
+  const activeSegments = activeRoute?.segments || [];
+  const activeSeg = segIdx !== null && segIdx < activeSegments.length ? activeSegments[segIdx] : null;
+  const env = routeData?.environment || corridor?.current;
+
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <header className="brand-row">
+          <div>
+            <h1 className="brand-title">
+              <Wind size={20} color="#88C09B" /> BreatheMap
+            </h1>
+            <p className="brand-sub">Bengaluru inhaled-dose routing</p>
+          </div>
+          <span className="source-pill">
+            {routeData?.data_source === "dynamodb_live"
+              ? "AWS Live"
+              : routeData?.data_source === "local_live_open_meteo"
+              ? "Live Open-Meteo"
+              : "Connecting..."}
+          </span>
+        </header>
+
+        {env && (
+          <div className="env-strip">
+            <div className="env-tile">
+              <span>PM₂.₅</span>
+              <strong>{env.pm2_5.toFixed(1)} µg/m³</strong>
+            </div>
+            <div className="env-tile">
+              <span>PBL Height</span>
+              <strong>{Math.round(env.boundary_layer_height)} m</strong>
+            </div>
+            <div className="env-tile">
+              <span>Wind</span>
+              <strong>{env.wind_speed_10m.toFixed(1)} km/h</strong>
+            </div>
+          </div>
+        )}
+
+        <section className="card">
+          <div className="field-row">
+            <label className="field-label" htmlFor="origin-select">
+              Origin {typeof origin !== "string" ? `(${endpointLabel(origin, corridor)})` : ""}
+            </label>
+            <div className="input-with-btn">
+              <select
+                id="origin-select"
+                value={typeof origin === "string" ? origin : ""}
+                onChange={(e) => setOrigin(e.target.value)}
+              >
+                {typeof origin !== "string" && (
+                  <option value="">Map pin: {endpointLabel(origin, corridor)}</option>
+                )}
+                {corridor?.landmarks.map((lm) => (
+                  <option key={lm.id} value={lm.id}>
+                    {lm.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className={`icon-btn ${pickMode === "origin" ? "active" : ""}`}
+                title="Pick origin on map"
+                onClick={() => setPickMode(pickMode === "origin" ? null : "origin")}
+              >
+                <Crosshair size={15} />
+              </button>
+            </div>
+          </div>
+
+          <div className="field-row">
+            <label className="field-label" htmlFor="dest-select">
+              Destination {typeof dest !== "string" ? `(${endpointLabel(dest, corridor)})` : ""}
+            </label>
+            <div className="input-with-btn">
+              <select
+                id="dest-select"
+                value={typeof dest === "string" ? dest : ""}
+                onChange={(e) => setDest(e.target.value)}
+              >
+                {typeof dest !== "string" && (
+                  <option value="">Map pin: {endpointLabel(dest, corridor)}</option>
+                )}
+                {corridor?.landmarks.map((lm) => (
+                  <option key={lm.id} value={lm.id}>
+                    {lm.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className={`icon-btn ${pickMode === "dest" ? "active" : ""}`}
+                title="Pick destination on map"
+                onClick={() => setPickMode(pickMode === "dest" ? null : "dest")}
+              >
+                <Crosshair size={15} />
+              </button>
+            </div>
+          </div>
+
+          <div className="activity-grid">
+            {ACTIVITIES.map((a) => (
+              <button
+                key={a.id}
+                type="button"
+                className={`chip-btn ${activity === a.id ? "active" : ""}`}
+                onClick={() => setActivity(a.id)}
+              >
+                {a.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="field-row">
+            <div className="field-label">
+              <span>Max detour budget</span>
+              <strong>+{maxDetour} min</strong>
+            </div>
+            <input
+              type="range"
+              className="slider"
+              min={0}
+              max={15}
+              step={1}
+              value={maxDetour}
+              onChange={(e) => setMaxDetour(Number(e.target.value))}
+            />
+          </div>
+
+          <div className="toggle-row">
+            <div>
+              <strong style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                <ShieldAlert size={13} color="#9A86AD" /> Cautious P90 mode
+              </strong>
+              <small>Adds uncertainty buffer for asthma / sensitive lungs</small>
+            </div>
+            <button
+              type="button"
+              className={`toggle-btn ${cautiousMode ? "active" : ""}`}
+              onClick={() => setCautiousMode((v) => !v)}
+            >
+              {cautiousMode ? "ON" : "OFF"}
+            </button>
+          </div>
+        </section>
+
+        {error && <div className="error-box">{error}</div>}
+
+        {routeData && (
+          <>
+            <div className="saving-banner">
+              {routeData.comparison.dose_saved_pct > 0.2 ? (
+                <>
+                  Cleanest cuts modeled PM₂.₅ dose by{" "}
+                  <strong>{routeData.comparison.dose_saved_pct.toFixed(1)}%</strong> (−
+                  {routeData.comparison.dose_saved_ug.toFixed(1)} µg) for +
+                  {routeData.comparison.extra_time_min.toFixed(1)} extra min.
+                </>
+              ) : (
+                <>Fastest path is already near the lowest modeled dose in this detour window.</>
+              )}
+              {loading && <span style={{ marginLeft: 6, color: "#B0A99F" }}>Updating...</span>}
+            </div>
+
+            <div className="route-tabs">
+              {(["cleanest", "balanced", "fastest"] as RouteId[]).map((id) => {
+                const sum = routeData.routes[id].summary;
+                const isActive = selectedRoute === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    className={`route-tab ${isActive ? "active" : ""}`}
+                    style={isActive ? { borderColor: ROUTE_COLORS[id] } : undefined}
+                    onClick={() => {
+                      setSelectedRoute(id);
+                      setSegIdx(null);
+                      setIsPlaying(false);
+                    }}
+                  >
+                    <div className="route-tab-top">
+                      <span className="route-dot" style={{ backgroundColor: ROUTE_COLORS[id] }} />
+                      {ROUTE_LABELS[id]}
+                    </div>
+                    <strong>{sum.dose_ug.toFixed(1)} µg</strong>
+                    <span>
+                      {sum.time_min.toFixed(1)} min · {(sum.distance_m / 1000).toFixed(1)} km
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {activeSegments.length > 0 && (
+              <section className="card card-compact">
+                <div className="replay-bar">
+                  <button
+                    type="button"
+                    className="primary-btn"
+                    onClick={() => {
+                      if (segIdx !== null && segIdx >= activeSegments.length - 1) {
+                        setSegIdx(0);
+                      }
+                      setIsPlaying((v) => !v);
+                    }}
+                  >
+                    {isPlaying ? <Pause size={13} /> : <Play size={13} />}
+                    {isPlaying ? "Pause" : "Replay"}
+                  </button>
+                  <input
+                    type="range"
+                    className="slider"
+                    min={0}
+                    max={activeSegments.length - 1}
+                    value={segIdx ?? 0}
+                    onChange={(e) => {
+                      setIsPlaying(false);
+                      setSegIdx(Number(e.target.value));
+                    }}
+                  />
+                  <span style={{ fontSize: 11, color: "#B0A99F", minWidth: 42, textAlign: "right" }}>
+                    {segIdx !== null ? `${segIdx + 1}/${activeSegments.length}` : "0/" + activeSegments.length}
+                  </span>
+                </div>
+              </section>
+            )}
+
+            <LungCard
+              fastest={routeData.routes.fastest}
+              cleanest={routeData.routes.cleanest}
+              activeSegment={activeSeg}
+              isPlaying={isPlaying}
+            />
+
+            {sweepData && (
+              <SweepChart
+                sweep={sweepData}
+                selectedHour={hourOffset}
+                onSelectHour={(h) => setHourOffset(h)}
+              />
+            )}
+
+            {activeRoute && (
+              <ElevationProfile
+                points={activeRoute.elevation_profile}
+                accent={ROUTE_COLORS[selectedRoute]}
+                elevGainM={activeRoute.summary.elev_gain_m}
+                progressDistM={activeSeg ? activeSeg.cum_dist_m : null}
+              />
+            )}
+
+            <section className="card card-compact">
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={() => setWatchOpen((v) => !v)}
+              >
+                <Bell size={14} /> {watchOpen ? "Hide Alert Watch" : "Alert Me If Dose Spikes"}
+              </button>
+              {watchOpen && (
+                <form className="watch-form" onSubmit={handleSaveWatch}>
+                  <div className="field-row">
+                    <label className="field-label" htmlFor="watch-th">
+                      Alert threshold (µg PM₂.₅)
+                    </label>
+                    <input
+                      id="watch-th"
+                      type="number"
+                      min={1}
+                      max={500}
+                      value={watchThreshold}
+                      onChange={(e) => setWatchThreshold(Number(e.target.value))}
+                    />
+                  </div>
+                  <div className="field-row">
+                    <label className="field-label" htmlFor="watch-email">
+                      Email hint (optional)
+                    </label>
+                    <input
+                      id="watch-email"
+                      type="email"
+                      placeholder="you@example.com"
+                      value={watchEmail}
+                      onChange={(e) => setWatchEmail(e.target.value)}
+                    />
+                  </div>
+                  <button type="submit" className="primary-btn">
+                    Save Commute Watch
+                  </button>
+                  {watchMsg && <div className="ok-box">{watchMsg}</div>}
+                </form>
+              )}
+            </section>
+
+            <p className="micro-note">{routeData.disclaimer}</p>
+          </>
+        )}
+      </aside>
+
+      <main className="map-wrap">
+        <RouteMap
+          center={corridor?.center || [12.9756, 77.6069]}
+          landmarks={corridor?.landmarks || []}
+          routeData={routeData}
+          selectedRoute={selectedRoute}
+          onSelectRoute={setSelectedRoute}
+          activeSegIndex={segIdx}
+          pickMode={pickMode}
+          onMapPick={handleMapPick}
+        />
+      </main>
+    </div>
+  );
+}
