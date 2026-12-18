@@ -21,3 +21,6 @@ aws-exports.js
 .DS_Store
 Thumbs.db
 .vscode/
+
+data/live_*.json
+*.zip
