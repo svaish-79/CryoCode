@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.env.local
+frontend/.env.*.local
+
+# Secrets & AWS (never commit keys)
+.env
+*.pem
+*.csv
+aws-exports.js
+*credentials*
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
