@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bell, Crosshair, Pause, Play, ShieldAlert, Wind } from "lucide-react";
+import { ArrowUpDown, Bell, Pause, Play, ShieldAlert, Wind } from "lucide-react";
 import { createWatch, fetchCorridors, fetchRoute, fetchSweep } from "./api";
 import { ElevationProfile } from "./components/ElevationProfile";
 import { LungCard } from "./components/LungCard";
+import { PlaceSearchInput } from "./components/PlaceSearchInput";
 import { RouteMap } from "./components/RouteMap";
 import { SweepChart } from "./components/SweepChart";
 import type {
@@ -33,17 +34,12 @@ const ROUTE_LABELS: Record<RouteId, string> = {
   fastest: "Fastest",
 };
 
-function endpointLabel(ref: EndpointRef, corridor: CorridorMeta | null): string {
-  if (typeof ref === "string") {
-    return corridor?.landmarks.find((l) => l.id === ref)?.label || ref;
-  }
-  return `${ref.lat.toFixed(4)}, ${ref.lon.toFixed(4)}`;
-}
-
 export default function App() {
   const [corridor, setCorridor] = useState<CorridorMeta | null>(null);
   const [origin, setOrigin] = useState<EndpointRef>("brigade_road");
   const [dest, setDest] = useState<EndpointRef>("indiranagar_metro");
+  const [originLabel, setOriginLabel] = useState<string>("Brigade Road");
+  const [destLabel, setDestLabel] = useState<string>("Indiranagar Metro");
   const [activity, setActivity] = useState<ActivityMode>("jog");
   const [maxDetour, setMaxDetour] = useState<number>(6);
   const [cautiousMode, setCautiousMode] = useState<boolean>(false);
@@ -67,13 +63,17 @@ export default function App() {
   const [watchEmail, setWatchEmail] = useState<string>("");
   const [watchMsg, setWatchMsg] = useState<string>("");
 
-  // Load corridor metadata once on boot
   useEffect(() => {
     let alive = true;
     fetchCorridors()
       .then((list) => {
         if (!alive || !list.length) return;
-        setCorridor(list[0]);
+        const c = list[0];
+        setCorridor(c);
+        const origLm = c.landmarks.find((l) => l.id === "brigade_road");
+        const destLm = c.landmarks.find((l) => l.id === "indiranagar_metro");
+        if (origLm) setOriginLabel(origLm.label);
+        if (destLm) setDestLabel(destLm.label);
       })
       .catch((err) => {
         if (alive) setError(`Could not reach BreatheMap API: ${err.message}`);
@@ -83,7 +83,6 @@ export default function App() {
     };
   }, []);
 
-  // Recompute routes whenever inputs change
   useEffect(() => {
     if (!corridor) return;
     let alive = true;
@@ -116,7 +115,6 @@ export default function App() {
     };
   }, [corridor, origin, dest, activity, maxDetour, cautiousMode, hourOffset]);
 
-  // Recompute 12-hour departure sweep (independent of hourOffset)
   useEffect(() => {
     if (!corridor) return;
     let alive = true;
@@ -131,15 +129,12 @@ export default function App() {
       .then((res) => {
         if (alive) setSweepData(res);
       })
-      .catch(() => {
-        // Keep last sweep if transient error
-      });
+      .catch(() => {});
     return () => {
       alive = false;
     };
   }, [corridor, origin, dest, activity, maxDetour, cautiousMode]);
 
-  // Animated route replay timer
   useEffect(() => {
     if (!isPlaying || !routeData) {
       if (playTimerRef.current !== null) {
@@ -173,12 +168,26 @@ export default function App() {
 
   const handleMapPick = useCallback(
     (lat: number, lon: number) => {
-      if (pickMode === "origin") setOrigin({ lat, lon });
-      if (pickMode === "dest") setDest({ lat, lon });
+      const pinText = `Map pin (${lat.toFixed(4)}, ${lon.toFixed(4)})`;
+      if (pickMode === "origin") {
+        setOrigin({ lat, lon });
+        setOriginLabel(pinText);
+      }
+      if (pickMode === "dest") {
+        setDest({ lat, lon });
+        setDestLabel(pinText);
+      }
       setPickMode(null);
     },
     [pickMode]
   );
+
+  const handleSwap = () => {
+    setOrigin(dest);
+    setDest(origin);
+    setOriginLabel(destLabel);
+    setDestLabel(originLabel);
+  };
 
   const handleSaveWatch = async (evt: React.FormEvent) => {
     evt.preventDefault();
@@ -243,63 +252,47 @@ export default function App() {
 
         <section className="card">
           <div className="field-row">
-            <label className="field-label" htmlFor="origin-select">
-              Origin {typeof origin !== "string" ? `(${endpointLabel(origin, corridor)})` : ""}
-            </label>
-            <div className="input-with-btn">
-              <select
-                id="origin-select"
-                value={typeof origin === "string" ? origin : ""}
-                onChange={(e) => setOrigin(e.target.value)}
-              >
-                {typeof origin !== "string" && (
-                  <option value="">Map pin: {endpointLabel(origin, corridor)}</option>
-                )}
-                {corridor?.landmarks.map((lm) => (
-                  <option key={lm.id} value={lm.id}>
-                    {lm.label}
-                  </option>
-                ))}
-              </select>
+            <div className="field-label">
+              <label htmlFor="origin-search">Origin</label>
               <button
                 type="button"
-                className={`icon-btn ${pickMode === "origin" ? "active" : ""}`}
-                title="Pick origin on map"
-                onClick={() => setPickMode(pickMode === "origin" ? null : "origin")}
+                className="swap-link"
+                onClick={handleSwap}
+                title="Swap origin and destination"
               >
-                <Crosshair size={15} />
+                <ArrowUpDown size={11} /> Swap
               </button>
             </div>
+            <PlaceSearchInput
+              id="origin-search"
+              displayValue={originLabel}
+              landmarks={corridor?.landmarks || []}
+              pickActive={pickMode === "origin"}
+              pickTitle="Pick origin on map"
+              onTogglePick={() => setPickMode(pickMode === "origin" ? null : "origin")}
+              onSelect={(ref, label) => {
+                setOrigin(ref);
+                setOriginLabel(label);
+              }}
+            />
           </div>
 
           <div className="field-row">
-            <label className="field-label" htmlFor="dest-select">
-              Destination {typeof dest !== "string" ? `(${endpointLabel(dest, corridor)})` : ""}
+            <label className="field-label" htmlFor="dest-search">
+              Destination
             </label>
-            <div className="input-with-btn">
-              <select
-                id="dest-select"
-                value={typeof dest === "string" ? dest : ""}
-                onChange={(e) => setDest(e.target.value)}
-              >
-                {typeof dest !== "string" && (
-                  <option value="">Map pin: {endpointLabel(dest, corridor)}</option>
-                )}
-                {corridor?.landmarks.map((lm) => (
-                  <option key={lm.id} value={lm.id}>
-                    {lm.label}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                className={`icon-btn ${pickMode === "dest" ? "active" : ""}`}
-                title="Pick destination on map"
-                onClick={() => setPickMode(pickMode === "dest" ? null : "dest")}
-              >
-                <Crosshair size={15} />
-              </button>
-            </div>
+            <PlaceSearchInput
+              id="dest-search"
+              displayValue={destLabel}
+              landmarks={corridor?.landmarks || []}
+              pickActive={pickMode === "dest"}
+              pickTitle="Pick destination on map"
+              onTogglePick={() => setPickMode(pickMode === "dest" ? null : "dest")}
+              onSelect={(ref, label) => {
+                setDest(ref);
+                setDestLabel(label);
+              }}
+            />
           </div>
 
           <div className="activity-grid">

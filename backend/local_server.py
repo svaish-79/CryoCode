@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 import sys
 import time
+from urllib.parse import parse_qs, urlparse
 import uuid
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -20,11 +21,13 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 from lambda_api import FALLBACK_ENV, _mask_email
 from router import CorridorGraph
+from search_index import CorridorSearchIndex
 
 GRAPH_PATH = ROOT / "data" / "corridors" / "blr-central.json.gz"
 SNAP_PATH = ROOT / "data" / "live_blr-central.json"
 
 GRAPH = CorridorGraph.from_gzip_path(GRAPH_PATH)
+SEARCH_INDEX = CorridorSearchIndex.from_gzip_path(GRAPH_PATH)
 WATCHES: list[dict] = []
 
 
@@ -74,7 +77,9 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self) -> None:
-        path = self.path.split("?", 1)[0].rstrip("/") or "/"
+        parsed = urlparse(self.path)
+        path = parsed.path.rstrip("/") or "/"
+        qs = parse_qs(parsed.query)
         snap, src = _load_snapshot()
         cur = (snap.get("hourly") or [{}])[0]
 
@@ -88,6 +93,10 @@ class Handler(BaseHTTPRequestHandler):
                 "staleness_min": _staleness_min(snap),
                 "current_pm2_5": cur.get("pm2_5"),
                 "current_boundary_layer_height": cur.get("boundary_layer_height"),
+                "search_stats": {
+                    "landmarks": SEARCH_INDEX.landmark_count,
+                    "streets": SEARCH_INDEX.street_count,
+                },
                 "sources": snap.get("sources", {}),
             })
             return
@@ -103,6 +112,37 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(200, {"corridors": [meta]})
             return
 
+        if path == "/search":
+            q = (qs.get("q") or [""])[0]
+            try:
+                limit = max(1, min(15, int((qs.get("limit") or ["8"])[0])))
+            except ValueError:
+                limit = 8
+            use_ext = (qs.get("external") or ["0"])[0] in ("1", "true", "yes")
+            local_hits = SEARCH_INDEX.search_local(q, limit=limit)
+            note = ""
+            ext_used = False
+            results = list(local_hits)
+            if use_ext and len(q.strip()) >= 2:
+                ext_used = True
+                osm_hits, note = SEARCH_INDEX.search_osm_bounded(q, limit=5)
+                seen = {r["label"].lower() for r in results}
+                for h in osm_hits:
+                    if h["label"].lower() not in seen:
+                        results.append(h)
+                        seen.add(h["label"].lower())
+            self._send_json(200, {
+                "query": q,
+                "results": results[: limit + 4],
+                "external_used": ext_used,
+                "corridor_stats": {
+                    "landmarks": SEARCH_INDEX.landmark_count,
+                    "streets": SEARCH_INDEX.street_count,
+                },
+                "note": note,
+            })
+            return
+
         if path == "/watches":
             self._send_json(200, {"watches": WATCHES})
             return
@@ -110,7 +150,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send_json(404, {"error": f"Not found: GET {path}"})
 
     def do_POST(self) -> None:
-        path = self.path.split("?", 1)[0].rstrip("/") or "/"
+        path = urlparse(self.path).path.rstrip("/") or "/"
         try:
             body = self._read_json()
             snap, src = _load_snapshot()
@@ -205,5 +245,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    print(f"BreatheMap local API listening on http://127.0.0.1:8000  (graph: {GRAPH.n_nodes} nodes)")
+    print(
+        f"BreatheMap local API listening on http://127.0.0.1:8000  "
+        f"(graph: {GRAPH.n_nodes} nodes, search: {SEARCH_INDEX.landmark_count} landmarks + {SEARCH_INDEX.street_count} streets)"
+    )
     ThreadingHTTPServer(("127.0.0.1", 8000), Handler).serve_forever()

@@ -693,3 +693,161 @@ input[type="number"] {
     transform: translateY(3px) scaleY(0.76);
   }
 }
+
+/* Place search combobox */
+.swap-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: transparent;
+  border: none;
+  color: var(--blue);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+}
+.swap-link:hover {
+  color: var(--cream);
+}
+.combo-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+}
+.combo-input-wrap {
+  position: relative;
+}
+.combo-icon {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+.combo-input {
+  padding-left: 30px !important;
+  padding-right: 28px !important;
+}
+.combo-clear {
+  position: absolute;
+  right: 7px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 2px;
+  display: flex;
+}
+.combo-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 600;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  max-height: 260px;
+  overflow-y: auto;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.combo-option {
+  display: grid;
+  grid-template-columns: 16px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  background: transparent;
+  border: none;
+  border-radius: 7px;
+  padding: 7px 8px;
+  text-align: left;
+  color: var(--cream);
+  cursor: pointer;
+}
+.combo-option.active,
+.combo-option:hover {
+  background: #333341;
+}
+.combo-opt-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.combo-opt-text strong {
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.combo-opt-text small {
+  font-size: 10.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pin-landmark {
+  color: var(--sage);
+}
+.pin-street {
+  color: var(--blue);
+}
+.pin-osm {
+  color: var(--lavender);
+}
+.kind-badge {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 999px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.kind-landmark {
+  background: #1f2e25;
+  color: var(--sage);
+}
+.kind-street {
+  background: #202c36;
+  color: var(--blue);
+}
+.kind-osm {
+  background: #2f2837;
+  color: var(--lavender);
+}
+.combo-status,
+.combo-note {
+  padding: 7px 9px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.combo-note {
+  color: var(--gold);
+}
+.combo-osm-btn {
+  margin-top: 2px;
+  border: 1px solid #4d3f5b;
+  background: #2f2837;
+  color: var(--cream);
+  border-radius: 7px;
+  padding: 7px 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.combo-osm-btn:hover {
+  background: #3d3348;
+}

@@ -3,6 +3,7 @@ import type {
   CorridorMeta,
   EndpointRef,
   RouteResponse,
+  SearchResponse,
   SweepResponse,
   WatchItem,
 } from "./types";
@@ -77,4 +78,16 @@ export async function createWatch(params: {
     method: "POST",
     body: JSON.stringify(params),
   });
+}
+export async function searchPlaces(
+  query: string,
+  external = false,
+  limit = 8
+): Promise<SearchResponse> {
+  const qs = new URLSearchParams({
+    q: query,
+    limit: String(limit),
+    external: external ? "1" : "0",
+  });
+  return requestJson<SearchResponse>(`/search?${qs.toString()}`);
 }

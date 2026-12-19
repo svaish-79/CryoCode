@@ -159,3 +159,19 @@ export interface WatchItem {
 }
 
 export type EndpointRef = string | { lat: number; lon: number };
+export interface SearchResult {
+  label: string;
+  kind: "landmark" | "street" | "osm";
+  landmark_id?: string;
+  lat: number;
+  lon: number;
+  subtitle: string;
+}
+
+export interface SearchResponse {
+  query: string;
+  results: SearchResult[];
+  external_used: boolean;
+  corridor_stats?: { landmarks: number; streets: number };
+  note?: string;
+}
