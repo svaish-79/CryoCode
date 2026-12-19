@@ -1,5 +1,6 @@
 import { useId } from "react";
 import type { RouteOption, RouteSegment } from "../types";
+import { InfoTip } from "./InfoTip";
 
 interface LungCardProps {
   fastest: RouteOption;
@@ -426,7 +427,7 @@ export function LungCard({ fastest, cleanest, activeSegment, isPlaying }: LungCa
   return (
     <section className="card">
       <div className="card-head">
-        <h3>Inhaled Lung Dose Proxy</h3>
+        <h3>Inhaled Lung Dose Proxy {" "}<InfoTip align="center" text="Total µg of fine dust breathed in over the trip, adjusted for pace and uphill effort. Upper = nose & throat · Bronchial = main airways · Alveolar = deep air sacs." /></h3>
         <span className="pill-muted">{isPlaying ? "Live replay" : "Full trip"}</span>
       </div>
       <div className="lung-grid">

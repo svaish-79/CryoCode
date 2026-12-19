@@ -3,6 +3,7 @@
 Endpoints:
   GET  /health
   GET  /corridors
+  GET  /search
   POST /route
   POST /sweep
   GET  /watches
@@ -17,15 +18,19 @@ from __future__ import annotations
 import base64
 from datetime import datetime, timezone
 from decimal import Decimal
+import gzip
 import json
 import os
 import time
 from typing import Any
+from urllib.parse import parse_qs
 import uuid
 
 from router import CorridorGraph
+from search_index import CorridorSearchIndex
 
 _GRAPH_CACHE: dict[str, CorridorGraph] = {}
+_SEARCH_CACHE: dict[str, CorridorSearchIndex] = {}
 _SNAPSHOT_CACHE: dict[str, tuple[float, dict[str, Any], str]] = {}
 SNAPSHOT_CACHE_TTL_S = 60.0
 
@@ -106,19 +111,50 @@ def _parse_body(event: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(f"Invalid JSON body: {exc}") from exc
 
 
+def _get_query_params(event: dict[str, Any]) -> dict[str, str]:
+    qsp = event.get("queryStringParameters")
+    if isinstance(qsp, dict) and qsp:
+        return {str(k): "" if v is None else str(v) for k, v in qsp.items()}
+    raw_qs = str(event.get("rawQueryString") or "")
+    if not raw_qs:
+        return {}
+    return {k: v[0] for k, v in parse_qs(raw_qs, keep_blank_values=True).items() if v}
+
+
 def _list_corridor_ids() -> list[str]:
     raw = os.environ.get("CORRIDOR_IDS", "blr-central")
     return [c.strip() for c in raw.split(",") if c.strip()]
+
+
+def _load_corridor_assets(corridor_id: str) -> None:
+    if corridor_id not in _list_corridor_ids():
+        raise ValueError(f"Unknown corridor_id '{corridor_id}'.")
+    if corridor_id in _GRAPH_CACHE and corridor_id in _SEARCH_CACHE:
+        return
+    bucket = os.environ["S3_BUCKET"]
+    obj = _get_s3().get_object(Bucket=bucket, Key=f"graphs/{corridor_id}.json.gz")
+    raw_gz = obj["Body"].read()
+    if corridor_id not in _GRAPH_CACHE:
+        _GRAPH_CACHE[corridor_id] = CorridorGraph.from_gzip_bytes(raw_gz)
+    if corridor_id not in _SEARCH_CACHE:
+        graph_data = json.loads(gzip.decompress(raw_gz).decode("utf-8"))
+        _SEARCH_CACHE[corridor_id] = CorridorSearchIndex(graph_data)
 
 
 def _get_graph(corridor_id: str) -> CorridorGraph:
     if corridor_id not in _list_corridor_ids():
         raise ValueError(f"Unknown corridor_id '{corridor_id}'.")
     if corridor_id not in _GRAPH_CACHE:
-        bucket = os.environ["S3_BUCKET"]
-        obj = _get_s3().get_object(Bucket=bucket, Key=f"graphs/{corridor_id}.json.gz")
-        _GRAPH_CACHE[corridor_id] = CorridorGraph.from_gzip_bytes(obj["Body"].read())
+        _load_corridor_assets(corridor_id)
     return _GRAPH_CACHE[corridor_id]
+
+
+def _get_search_index(corridor_id: str) -> CorridorSearchIndex:
+    if corridor_id not in _list_corridor_ids():
+        raise ValueError(f"Unknown corridor_id '{corridor_id}'.")
+    if corridor_id not in _SEARCH_CACHE:
+        _load_corridor_assets(corridor_id)
+    return _SEARCH_CACHE[corridor_id]
 
 
 def _get_snapshot(corridor_id: str) -> tuple[dict[str, Any], str]:
@@ -216,6 +252,43 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                 meta["current"] = cur
                 out.append(meta)
             return _resp(200, {"corridors": out})
+
+        if method == "GET" and path == "/search":
+            qs = _get_query_params(event)
+            corridors = _list_corridor_ids()
+            cid = str(qs.get("corridor_id") or corridors[0])
+            idx = _get_search_index(cid)
+            q = qs.get("q", "")
+            try:
+                limit = max(1, min(15, int(qs.get("limit", "8"))))
+            except ValueError:
+                limit = 8
+            use_ext = qs.get("external", "0").lower() in ("1", "true", "yes")
+            local_hits = idx.search_local(q, limit=limit)
+            note = ""
+            ext_used = False
+            results = list(local_hits)
+            if use_ext and len(q.strip()) >= 2:
+                ext_used = True
+                osm_hits, note = idx.search_osm_bounded(q, limit=5)
+                seen = {r["label"].lower() for r in results}
+                for h in osm_hits:
+                    if h["label"].lower() not in seen:
+                        results.append(h)
+                        seen.add(h["label"].lower())
+            return _resp(
+                200,
+                {
+                    "query": q,
+                    "results": results[: limit + 4],
+                    "external_used": ext_used,
+                    "corridor_stats": {
+                        "landmarks": idx.landmark_count,
+                        "streets": idx.street_count,
+                    },
+                    "note": note,
+                },
+            )
 
         if method == "POST" and path == "/route":
             body = _parse_body(event)

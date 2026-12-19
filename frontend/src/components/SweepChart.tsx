@@ -1,4 +1,5 @@
 import type { SweepResponse } from "../types";
+import { InfoTip } from "./InfoTip";
 
 interface SweepChartProps {
   sweep: SweepResponse;
@@ -48,7 +49,7 @@ export function SweepChart({ sweep, selectedHour, onSelectHour }: SweepChartProp
   return (
     <section className="card">
       <div className="card-head">
-        <h3>12-Hr Departure Sweep</h3>
+        <h3>12-Hr Departure Sweep {" "}<InfoTip align="center" text="Best time to leave: compares your trip's estimated dust dose for each of the next 12 hours as pollution, wind, and air ceiling height shift. Tap any bar to preview that hour." /></h3>
         <span className="pill-lavender">
           Best: +{best.hour_offset}h ({formatIstHour(best.time_iso)} IST)
         </span>

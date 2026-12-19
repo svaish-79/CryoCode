@@ -32,12 +32,21 @@ export function PlaceSearchInput({
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const [open, setOpen] = useState(false);
+  const [openUp, setOpenUp] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [osmLoading, setOsmLoading] = useState(false);
   const [activeIdx, setActiveIdx] = useState(-1);
   const [note, setNote] = useState("");
+
+  const updateMenuDirection = () => {
+    const rect = inputRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const spaceAbove = rect.top;
+    setOpenUp(spaceBelow < 240 && spaceAbove > spaceBelow);
+  };
 
   useEffect(() => {
     const onDocClick = (evt: MouseEvent) => {
@@ -51,6 +60,13 @@ export function PlaceSearchInput({
     document.addEventListener("mousedown", onDocClick);
     return () => document.removeEventListener("mousedown", onDocClick);
   }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    updateMenuDirection();
+    window.addEventListener("resize", updateMenuDirection);
+    return () => window.removeEventListener("resize", updateMenuDirection);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -158,7 +174,7 @@ export function PlaceSearchInput({
   };
 
   return (
-    <div className="combo-row" ref={wrapRef}>
+    <div className={`combo-row ${open ? "is-open" : ""}`} ref={wrapRef}>
       <div className="combo-input-wrap">
         <Search size={13} className="combo-icon" />
         <input
@@ -170,10 +186,12 @@ export function PlaceSearchInput({
           placeholder={open ? `Search streets or places (was: ${displayValue})` : "Search corridor..."}
           autoComplete="off"
           onFocus={() => {
+            updateMenuDirection();
             setOpen(true);
             setQuery("");
           }}
           onChange={(e) => {
+            updateMenuDirection();
             setOpen(true);
             setQuery(e.target.value);
           }}
@@ -193,7 +211,7 @@ export function PlaceSearchInput({
           </button>
         )}
         {open && (
-          <div className="combo-menu" role="listbox">
+          <div className={`combo-menu ${openUp ? "open-up" : ""}`} role="listbox">
             {loading && <div className="combo-status">Searching streets…</div>}
             {!loading &&
               results.map((item, idx) => (

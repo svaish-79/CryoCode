@@ -1,3 +1,4 @@
+import { InfoTip } from "./InfoTip";
 interface ElevationProfileProps {
   points: { dist_m: number; elev_m: number }[];
   accent: string;
@@ -44,7 +45,7 @@ export function ElevationProfile({
   return (
     <section className="card card-compact">
       <div className="card-head">
-        <h3>Terrain Elevation (DEM)</h3>
+        <h3>Terrain Elevation (DEM) {" "}<InfoTip align="center" text="Shows hills along this route. Uphill climbs make you breathe harder, pulling more street exhaust into your lungs than flat stretches." /></h3>
         <span className="pill-muted">+{elevGainM.toFixed(1)} m climb</span>
       </div>
       <svg viewBox={`0 0 ${width} ${height}`} className="chart-svg" aria-label="Route elevation profile">

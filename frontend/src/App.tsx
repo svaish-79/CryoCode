@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUpDown, Bell, Pause, Play, ShieldAlert, Wind } from "lucide-react";
 import { createWatch, fetchCorridors, fetchRoute, fetchSweep } from "./api";
 import { ElevationProfile } from "./components/ElevationProfile";
+import { InfoTip } from "./components/InfoTip";
 import { LungCard } from "./components/LungCard";
 import { PlaceSearchInput } from "./components/PlaceSearchInput";
 import { RouteMap } from "./components/RouteMap";
@@ -236,15 +237,33 @@ export default function App() {
         {env && (
           <div className="env-strip">
             <div className="env-tile">
-              <span>PM₂.₅</span>
+              <span className="env-label">
+                Fine dust
+                <InfoTip
+                  align="left"
+                  text="PM₂.₅: tiny soot and exhaust specks that slip deep into your lungs. Lower is cleaner (WHO 24-hr guide: 15 µg/m³; India outdoor limit: 60 µg/m³)."
+                />
+              </span>
               <strong>{env.pm2_5.toFixed(1)} µg/m³</strong>
             </div>
             <div className="env-tile">
-              <span>PBL Height</span>
+              <span className="env-label">
+                Air ceiling
+                <InfoTip
+                  align="center"
+                  text="PBL height: how high air can rise and clear out pollution. When it drops low (night/early morning), exhaust gets trapped near street level."
+                />
+              </span>
               <strong>{Math.round(env.boundary_layer_height)} m</strong>
             </div>
             <div className="env-tile">
-              <span>Wind</span>
+              <span className="env-label">
+                Wind
+                <InfoTip
+                  align="right"
+                  text="Stronger wind blows street exhaust away faster instead of letting it pool at busy traffic signals."
+                />
+              </span>
               <strong>{env.wind_speed_10m.toFixed(1)} km/h</strong>
             </div>
           </div>
@@ -310,7 +329,13 @@ export default function App() {
 
           <div className="field-row">
             <div className="field-label">
-              <span>Max detour budget</span>
+              <span className="env-label">
+                Max detour budget
+                <InfoTip
+                  align="left"
+                  text="Maximum extra travel time you're willing to spend to stay on cleaner side streets."
+                />
+              </span>
               <strong>+{maxDetour} min</strong>
             </div>
             <input
@@ -327,7 +352,11 @@ export default function App() {
           <div className="toggle-row">
             <div>
               <strong style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                <ShieldAlert size={13} color="#9A86AD" /> Cautious P90 mode
+                <ShieldAlert size={13} color="#9A86AD" /> Extra-safe mode (P90)
+                <InfoTip
+                  align="left"
+                  text="Plans using the higher 90th-percentile pollution estimate instead of the average — useful for asthma or sensitive lungs."
+                />
               </strong>
               <small>Adds uncertainty buffer for asthma / sensitive lungs</small>
             </div>
@@ -445,6 +474,7 @@ export default function App() {
                 progressDistM={activeSeg ? activeSeg.cum_dist_m : null}
               />
             )}
+
 
             <section className="card card-compact">
               <button
