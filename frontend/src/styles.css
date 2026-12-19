@@ -991,3 +991,94 @@ input[type="number"] {
 .card:has(.infotip-wrap.is-open) {
   z-index: 1650;
 }
+
+
+/* BreatheMap traveler animations & 3-mode activity grid */
+.activity-grid {
+  grid-template-columns: repeat(3, 1fr) !important;
+}
+.bm-traveler-icon {
+  background: transparent !important;
+  border: none !important;
+}
+.bm-traveler-wrap {
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.14s ease;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.55));
+}
+.bm-traveler-wrap.face-left {
+  transform: scaleX(-1);
+}
+.bm-traveler-wrap.is-paused * {
+  animation-play-state: paused !important;
+}
+.bm-walk-leg, .bm-walk-arm, .bm-walk-bob,
+.bm-jog-leg, .bm-jog-arm, .bm-jog-bob, .bm-jog-lean,
+.bm-wheel-rear, .bm-wheel-front, .bm-cycle-crank, .bm-cycle-rider, .bm-puffs {
+  transform-box: view-box;
+}
+.bm-walk-leg { transform-origin: 23.5px 26.5px; animation: bm-walk-swing 0.9s ease-in-out infinite; }
+.bm-walk-arm { transform-origin: 24px 18.5px; animation: bm-walk-arm-swing 0.9s ease-in-out infinite; }
+.bm-walk-leg.bm-leg-b, .bm-walk-arm.bm-arm-b { animation-delay: -0.45s; }
+.bm-walk-bob { animation: bm-bob-sm 0.45s ease-in-out infinite; }
+
+.bm-jog-lean { transform-origin: 24px 36px; transform: rotate(10deg); }
+.bm-jog-leg { transform-origin: 23.5px 25.5px; animation: bm-jog-swing 0.5s ease-in-out infinite; }
+.bm-jog-arm { transform-origin: 24px 18px; animation: bm-jog-arm-swing 0.5s ease-in-out infinite; }
+.bm-jog-leg.bm-leg-b, .bm-jog-arm.bm-arm-b { animation-delay: -0.25s; }
+.bm-jog-bob { animation: bm-bob-lg 0.25s ease-in-out infinite; }
+
+.bm-wheel-rear { transform-origin: 14px 31.5px; animation: bm-spin 0.65s linear infinite; }
+.bm-wheel-front { transform-origin: 34px 31.5px; animation: bm-spin 0.65s linear infinite; }
+.bm-cycle-crank { transform-origin: 23px 31.5px; animation: bm-spin 0.65s linear infinite; }
+.bm-cycle-rider { animation: bm-bob-sm 0.325s ease-in-out infinite; }
+.bm-puffs { animation: bm-puff 0.55s ease-out infinite; }
+
+@keyframes bm-walk-swing {
+  0%, 100% { transform: rotate(-25deg); }
+  50% { transform: rotate(25deg); }
+}
+@keyframes bm-walk-arm-swing {
+  0%, 100% { transform: rotate(23deg); }
+  50% { transform: rotate(-23deg); }
+}
+@keyframes bm-jog-swing {
+  0%, 100% { transform: rotate(-36deg); }
+  50% { transform: rotate(36deg); }
+}
+@keyframes bm-jog-arm-swing {
+  0%, 100% { transform: rotate(34deg); }
+  50% { transform: rotate(-32deg); }
+}
+@keyframes bm-bob-sm {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-1.4px); }
+}
+@keyframes bm-bob-lg {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-2.6px); }
+}
+@keyframes bm-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes bm-puff {
+  0% { opacity: 0.9; transform: translateX(0px); }
+  100% { opacity: 0; transform: translateX(-5px); }
+}
+
+
+/* BreatheMap opaque route lanes */
+.leaflet-overlay-pane {
+  opacity: 1 !important;
+  mix-blend-mode: normal !important;
+  filter: none !important;
+}
+.leaflet-overlay-pane svg,
+.leaflet-overlay-pane canvas {
+  opacity: 1 !important;
+}

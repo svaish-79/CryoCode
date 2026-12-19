@@ -1,0 +1,246 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: BreatheMap serverless backend (S3 + DynamoDB + SNS + EventBridge Scheduler + HTTP API v2)
+
+Parameters:
+  CorridorIds:
+    Type: String
+    Default: "blr-central"
+    Description: Comma-separated corridor IDs matching graphs/<id>.json.gz in S3 and ingest_job.DEFAULT_CORRIDORS.
+  AllowedOrigin:
+    Type: String
+    Default: "*"
+    Description: CORS origin for HTTP API v2 (no trailing slash). Narrow to your deployed frontend URL after launch.
+  AlertEmail:
+    Type: String
+    Default: ""
+    Description: Optional email for SNS dose-spike alerts and AWS Budget notifications. Leave blank to skip.
+  MonthlyBudgetUsd:
+    Type: Number
+    Default: 5
+    MinValue: 1
+    Description: Monthly USD cost alert threshold (created only when AlertEmail is set).
+
+Conditions:
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, ""]]
+
+Globals:
+  Function:
+    Runtime: python3.14
+    MemorySize: 256
+    Timeout: 15
+
+Resources:
+  DataBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  RiskTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: expires_at
+        Enabled: true
+
+  WatchesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+
+  AlertTopic:
+    Type: AWS::SNS::Topic
+
+  AlertEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmail
+    Properties:
+      TopicArn: !Ref AlertTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  MonthlyCostBudget:
+    Type: AWS::Budgets::Budget
+    Condition: HasAlertEmail
+    Properties:
+      Budget:
+        BudgetName: !Sub "${AWS::StackName}-monthly-cap"
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: !Ref MonthlyBudgetUsd
+          Unit: USD
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 80
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref AlertEmail
+        - Notification:
+            NotificationType: FORECASTED
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref AlertEmail
+
+  BreatheMapHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref AllowedOrigin
+        AllowMethods:
+          - GET
+          - POST
+          - OPTIONS
+        AllowHeaders:
+          - Content-Type
+          - Authorization
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend/
+      Handler: lambda_api.handler
+      Description: BreatheMap HTTP API v2 handler (routes, sweep, search, watches)
+      Environment:
+        Variables:
+          S3_BUCKET: !Ref DataBucket
+          RISK_TABLE: !Ref RiskTable
+          WATCHES_TABLE: !Ref WatchesTable
+          CORRIDOR_IDS: !Ref CorridorIds
+          ALLOWED_ORIGIN: !Ref AllowedOrigin
+      Policies:
+        - S3ReadPolicy:
+            BucketName: !Ref DataBucket
+        - DynamoDBReadPolicy:
+            TableName: !Ref RiskTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WatchesTable
+      Events:
+        Health:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref BreatheMapHttpApi
+            Path: /health
+            Method: GET
+        Corridors:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref BreatheMapHttpApi
+            Path: /corridors
+            Method: GET
+        Search:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref BreatheMapHttpApi
+            Path: /search
+            Method: GET
+        Route:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref BreatheMapHttpApi
+            Path: /route
+            Method: POST
+        Sweep:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref BreatheMapHttpApi
+            Path: /sweep
+            Method: POST
+        ListWatches:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref BreatheMapHttpApi
+            Path: /watches
+            Method: GET
+        CreateWatch:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref BreatheMapHttpApi
+            Path: /watches
+            Method: POST
+
+  IngestFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend/
+      Handler: ingest_job.handler
+      Timeout: 45
+      Description: Hourly Open-Meteo AQ + ECMWF BLH refresh and SNS watch alert checker
+      Environment:
+        Variables:
+          S3_BUCKET: !Ref DataBucket
+          RISK_TABLE: !Ref RiskTable
+          WATCHES_TABLE: !Ref WatchesTable
+          SNS_TOPIC_ARN: !Ref AlertTopic
+          CORRIDOR_IDS: !Ref CorridorIds
+      Policies:
+        - S3CrudPolicy:
+            BucketName: !Ref DataBucket
+        - DynamoDBCrudPolicy:
+            TableName: !Ref RiskTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WatchesTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt AlertTopic.TopicName
+      Events:
+        HourlyIngest:
+          Type: ScheduleV2
+          Properties:
+            Name: !Sub "${AWS::StackName}-hourly-ingest"
+            ScheduleExpression: "rate(1 hour)"
+            FlexibleTimeWindow:
+              Mode: FLEXIBLE
+              MaximumWindowInMinutes: 5
+            State: ENABLED
+            Description: "Hourly Open-Meteo air quality + boundary-layer ingest for BreatheMap"
+
+Outputs:
+  ApiBaseUrl:
+    Description: Put this value in frontend/.env.local as VITE_API_BASE_URL
+    Value: !Sub "https://${BreatheMapHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+  DataBucketName:
+    Description: Upload data/corridors/blr-central.json.gz to graphs/blr-central.json.gz here
+    Value: !Ref DataBucket
+  RiskTableName:
+    Value: !Ref RiskTable
+  WatchesTableName:
+    Value: !Ref WatchesTable
+  AlertTopicArn:
+    Value: !Ref AlertTopic
+  IngestFunctionName:
+    Value: !Ref IngestFunction
+  UploadGraphCommand:
+    Description: Run once after sam deploy to seed the corridor graph
+    Value: !Sub "aws s3 cp data/corridors/blr-central.json.gz s3://${DataBucket}/graphs/blr-central.json.gz"

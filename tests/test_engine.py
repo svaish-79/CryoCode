@@ -78,6 +78,8 @@ class DoseModelPhysicsTests(unittest.TestCase):
 class BlrCorridorIntegrationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
+        if not GRAPH_PATH.exists():
+            raise unittest.SkipTest("Baked corridor graph not present locally")
         cls.graph = CorridorGraph.from_gzip_path(GRAPH_PATH)
 
     def test_landmark_routes_and_scan_signals(self) -> None:

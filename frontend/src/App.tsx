@@ -17,15 +17,22 @@ import type {
 } from "./types";
 
 const ACTIVITIES: { id: ActivityMode; label: string }[] = [
-  { id: "stroll", label: "Stroll" },
   { id: "walk", label: "Walk" },
-  { id: "jog", label: "Jog" },
+  { id: "jog", label: "Run / Jog" },
   { id: "cycle", label: "Cycle" },
 ];
 
+const REPLAY_INTERVAL_MS: Record<ActivityMode, number> = {
+  stroll: 480,
+  walk: 380,
+  jog: 240,
+  cycle: 170,
+};
+
+
 const ROUTE_COLORS: Record<RouteId, string> = {
-  cleanest: "#88C09B",
-  balanced: "#7FA6C4",
+  cleanest: "#4ADE80",
+  balanced: "#529BFF",
   fastest: "#DFB858",
 };
 
@@ -158,14 +165,14 @@ export default function App() {
         }
         return next;
       });
-    }, 320);
+    }, REPLAY_INTERVAL_MS[activity]);
     return () => {
       if (playTimerRef.current !== null) {
         window.clearInterval(playTimerRef.current);
         playTimerRef.current = null;
       }
     };
-  }, [isPlaying, routeData, selectedRoute]);
+  }, [isPlaying, routeData, selectedRoute, activity]);
 
   const handleMapPick = useCallback(
     (lat: number, lon: number) => {
@@ -533,6 +540,8 @@ export default function App() {
           onSelectRoute={setSelectedRoute}
           activeSegIndex={segIdx}
           pickMode={pickMode}
+          activity={activity}
+          isPlaying={isPlaying}
           onMapPick={handleMapPick}
         />
       </main>
