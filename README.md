@@ -1,6 +1,8 @@
-# BreatheMap (CryoCode)
+# LungLedger (CryoCode)
 
-Inhaled air-exposure routing engine for central Bengaluru (Cubbon Park, Brigade Road, MG Road, and Indiranagar). Instead of optimizing solely for distance or travel time, BreatheMap compares **Cleanest**, **Balanced**, and **Fastest** routes using modeled PM2.5 inhalation dose driven by live air quality, wind, planetary boundary layer (PBL) height, traffic-signal waits, road grade, and breathing rate.
+*(formerly "BreatheMap" in my pre-submission organizer inquiry)*
+
+Inhaled air-exposure routing engine for central Bengaluru (Cubbon Park, Brigade Road, MG Road, and Indiranagar). Instead of optimizing solely for distance or travel time, LungLedger compares **Cleanest**, **Balanced**, and **Fastest** routes using modeled PM2.5 inhalation dose driven by live air quality, wind, planetary boundary layer (PBL) height, traffic-signal waits, road grade, and breathing rate.
 
 ## Features
 

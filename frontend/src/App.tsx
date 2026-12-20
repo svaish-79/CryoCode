@@ -84,7 +84,7 @@ export default function App() {
         if (destLm) setDestLabel(destLm.label);
       })
       .catch((err) => {
-        if (alive) setError(`Could not reach BreatheMap API: ${err.message}`);
+        if (alive) setError(`Could not reach LungLedger API: ${err.message}`);
       });
     return () => {
       alive = false;
@@ -228,7 +228,7 @@ export default function App() {
         <header className="brand-row">
           <div>
             <h1 className="brand-title">
-              <Wind size={20} color="#88C09B" /> BreatheMap
+              <Wind size={20} color="#88C09B" /> LungLedger
             </h1>
             <p className="brand-sub">Bengaluru inhaled-dose routing</p>
           </div>
